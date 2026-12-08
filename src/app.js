@@ -153,6 +153,7 @@ function wishTable(ws) {
   return `<div class="wishes">${ws.map(w => `<div class="wishrow"><div class="wr-h">許<b>${esc(w.w)}</b>的願</div><p class="aside">${esc(w.note)}</p><div class="wr-oil"><span class="lbl">滴入${w.pick ? `（${w.pick}）` : ''}</span>${w.oils.map(id => `<a class="chip" href="#p-${id}">${esc(byId[id].name)}</a>`).join('')}</div>${spellBox([w.say], '念誦', '')}</div>`).join('')}</div>`;
 }
 function candleModes(x) {
+  if (x && !x.candleModes && x.usage && x.usage['蠟燭']) return '';   // 用法已寫在「日常使用」欄，不必顯示整理中
   if (!x || !x.candleModes) return pendingBox(x ? '這一款蠟燭的用法整理中，請先參考隨附說明書。' : '每一款蠟燭的用法不同，請到產品頁查看。');
   return (x.candleModes.length > 1 ? `<p class="lead">${x.candleModes[0].t.startsWith('第一步') ? '依序進行：' : '先選一種用法：'}</p>` : '') + x.candleModes.map((c, i) => `<div class="modecard"><div class="st-h">${esc(c.t)}</div><p>${esc(c.b)}</p>${c.say ? spellBox(c.say, '點燃後念誦', '') : ''}${c.wishes ? wishTable(c.wishes) : ''}${(c.spell === undefined ? i === 1 : c.spell) ? visualBox(x.visual) + spellBox(x.prayer, '咒語／祈禱文', '中文或英文擇一') : ''}</div>`).join('');
 }
@@ -173,23 +174,23 @@ function pairRules(x, form) {
   const r = [];
   if (x.kind === 'wish') {
     if (x.sameList.length && form === '油') {
-      r.push(`同種類願望型魔法油不可同時使用在同一對象上，請錯開使用對象，或間隔 24 小時。（同屬${x.cat}：${x.sameList.join('、')}）`);
+      r.push(`${rule('同類油')}（同屬${x.cat}：${x.sameList.join('、')}）`);
     }
-    if (x.sameList.length && form === '噴霧') r.push('噴霧與同種類的魔法油魔法路徑不同，可以同時使用。');
+    if (x.sameList.length && form === '噴霧') r.push(rule('同類噴霧-產品頁'));
     r.push(...(x.exceptions || []));
-    r.push(form === '噴霧' ? '與其他噴霧同時使用：請錯開噴灑位置，或間隔 10 分鐘。' : '與其他魔法油同時使用：不要用在同一處；同一處至少間隔 10 分鐘。');
-    if (x.id !== SPECIAL.dragon) r.push('當天若也要使用女神聖化系列或黃金龍氣，請先使用它們。');
-    r.push(form === '噴霧' ? '搭配蠟燭：先噴灑空間再點燭；噴霧不可加入蠟燭，也不要對著火焰噴。' : '滴入蠟燭時，一個蠟燭只用一種願望型魔法油。');
+    r.push(rule(form === '噴霧' ? '不同噴霧-產品頁' : '不同油-產品頁'));
+    if (x.id !== SPECIAL.dragon) r.push(rule('順序-願望型'));
+    r.push(rule(form === '噴霧' ? '噴霧蠟燭-產品頁' : '蠟燭-一種油-油產品頁'));
   } else if (x.kind === 'energy') {
-    r.push('可與其他魔法油同時使用：避免用在同一處，或間隔約十分鐘。', '也可以和一種願望型魔法油一起滴入無香蠟燭中；一個蠟燭以一種季節魔法油為限。');
-    if (form === '噴霧') r.push('噴霧不可加入蠟燭；搭配蠟燭時先噴灑空間再點燭。');
+    r.push(rule('季節-搭配'), rule('季節-蠟燭'));
+    if (form === '噴霧') r.push(rule('噴霧蠟燭-季節'));
   } else if (x.kind === 'goddess' || x.kind === 'star' || x.kind === 'powder') {
     r.push(...(x.S.keyNotes || []));
-    if (x.kind === 'star') r.push('可與其他魔法油同時使用；若非說明書建議搭配的魔法油，最好不要自行搭配。');
-    if (x.kind === 'powder') r.push('不同香粉可以同時使用，但請不要混在一起。');
+    if (x.kind === 'star') r.push(rule('星光-搭配'));
+    if (x.kind === 'powder') r.push(rule('香粉-不混合'));
     r.push(...(x.exceptions || []));
   } else if (x.kind === 'candle') {
-    r.push(x.oilRule || '若要滴入魔法油，一個蠟燭只用一種願望型魔法油。', ...(x.exceptions || []));
+    r.push(x.oilRule || rule('蠟燭-一種油-蠟燭頁'), ...(x.exceptions || []));
   }
   return r;
 }
@@ -427,17 +428,10 @@ function viewTopic(t) {
     ${USEC[uf]}${faq('usage')}`;
   }
   if (t === 'order') {
-    return `<h1 class="ptitle">使用順序</h1><p class="lead">只有一天當中第一次使用時要注意順序，之後補用不必。</p>
-    <ol class="orderlist"><li><b>禱告的祭酒</b></li><li><b>其他女神聖化系列</b><span>含東方七女神</span></li><li><b>黃金龍氣</b></li><li><b>其他所有魔法產品</b><span>不分先後；香粉與油同用時，先香粉再油</span></li></ol>
-    <h2>搭配的原則</h2>${ul([
-      '女神：一天建議只使用一位；緊急時 24 小時內最多三位（禱告的祭酒不計）。用完女神可立即使用其他產品。',
-      '同種類的願望型魔法油：不可同時用在同一對象上，請錯開使用對象，或間隔 24 小時。噴霧不受此限。',
-      '決別之刃：使用前後與其他願望型魔法產品間隔 2 小時。',
-      '不同魔法油：不要用在同一處；同一處至少間隔 10 分鐘。',
-      '不同噴霧：錯開噴灑位置，或間隔 10 分鐘。',
-      '蠟燭：一個蠟燭只滴一種願望型魔法油，可再加一種季節魔法油或月神之箭；噴霧不可加入蠟燭。',
-      '星光行運：若要與願望型魔法油一起滴入蠟燭，請選說明書建議搭配的款式。'
-    ], 'rules')}<a class="toollink" href="#check">放進手上的產品，看這樣用搭不搭 ›</a>${faq('order')}`;
+    return `<h1 class="ptitle">使用順序</h1><p class="lead">${esc(rule('順序-前言'))}</p>
+    <ol class="orderlist"><li><b>禱告的祭酒</b></li><li><b>其他女神聖化系列</b><span>含東方七女神</span></li><li><b>黃金龍氣</b></li><li><b>其他所有魔法產品</b><span>${esc(rule('順序-其他產品'))}</span></li></ol>
+    <div class="freebox"><b>魔法香粉：順序自由</b><p>${esc(rule('香粉-順序自由'))}</p></div>
+    <h2>搭配的原則</h2>${ul(['女神-原則', '同類油-原則', '決別-原則', '不同油-原則', '不同噴霧-原則', '蠟燭-原則', '星光-蠟燭-原則'].map(k => rule(k)), 'rules')}<a class="toollink" href="#check">放進手上的產品，看這樣用搭不搭 ›</a>${faq('order')}`;
   }
   if (t === 'moon') {
     const now = new Date(), pn = tpParts(now);
@@ -492,25 +486,31 @@ function viewTopic(t) {
 
 // ───────── 這樣用搭不搭（數量不限；提醒緊跟著產品） ─────────
 function rank(x) { return x.id === SPECIAL.libation ? 0 : x.kind === 'goddess' ? 1 : x.id === SPECIAL.dragon ? 2 : x.form === '香粉' ? 3 : 4; }
-const STEP_NOTE = ['最優先使用', '女神聖化系列（含東方七女神）', '在女神之後、其他產品之前', '先用香粉，再用魔法油', ''];
+const STEP_NOTE = ['最優先使用', '女神聖化系列（含東方七女神）', '在女神之後、其他產品之前', '', ''];
 function check(items) {
   const ps = items.map((i, n) => ({ ...resolve(i.id), form: i.form, n }));
   let level = 0; const bump = l => level = Math.max(level, l);
   const flags = [];
   const notes = new Map(ps.map(p => [p.n, []])); const put = (p, l, t) => { notes.get(p.n).push({ l, t }); bump(l); };
-  const steps = [0, 1, 2, 3, 4].map(r => ({ r, ps: ps.filter(p => rank(p) === r), notes: [], units: [] })).filter(g => g.ps.length);
+  const steps = [3, 0, 1, 2, 4].map(r => ({ r, ps: ps.filter(p => rank(p) === r), notes: [], units: [] })).filter(g => g.ps.length);
   steps.forEach(g => {
     if (g.r === 1) {
       const gods = [...new Set(g.ps.map(p => p.id))];
       if (gods.length > 3) {
         const over = gods.slice(3); bump(3);
         g.ps.filter(p => over.includes(p.id)).forEach(p => { p.over = true; });
-        over.forEach(id => { const p = g.ps.find(q => q.id === id); notes.get(p.n).push({ l: 3, t: `超過上限：24 小時內最多呼喚三位女神（禱告的祭酒不計），${p.short}請改天再使用。` }); flags.push({ l: 3, t: `${p.short}超過女神上限` }); });
-        flags.unshift({ l: 2, t: `女神 ${gods.length} 位，建議一天一位最佳` });
-        g.notes.push({ l: 2, t: `已選 ${gods.length} 位女神。一天建議只使用一位，緊急時 24 小時內最多三位：${gods.slice(0, 3).map(i => byId[i].name.split('．')[0]).join('、')}。` });
+        over.forEach(id => { const p = g.ps.find(q => q.id === id); notes.get(p.n).push({ l: 3, t: rule('女神-超過-產品', { 產品: p.short }) }); flags.push({ l: 3, t: rule('女神-超過-標籤', { 產品: p.short }) }); });
+        flags.unshift({ l: 2, t: rule('女神-多位-標籤', { 數量: gods.length }) });
+        g.notes.push({ l: 2, t: rule('女神-超過', { 數量: gods.length, 名單: gods.slice(0, 3).map(i => byId[i].name.split('．')[0]).join('、') }) });
       }
-      else if (gods.length > 1) { g.notes.push({ l: 2, t: `已選 ${gods.length} 位女神：一天建議只使用一位，緊急時 24 小時內最多三位（禱告的祭酒不計）。` }); bump(2); flags.push({ l: 2, t: `女神 ${gods.length} 位，建議一天一位最佳` }); }
-      if (ps.some(p => rank(p) > 1)) g.notes.push({ l: 0, t: '用完女神後可立即使用其他產品，無須間隔，避免用在同一處即可。' });
+      else if (gods.length > 1) { g.notes.push({ l: 2, t: rule('女神-多位', { 數量: gods.length }) }); bump(2); flags.push({ l: 2, t: rule('女神-多位-標籤', { 數量: gods.length }) }); }
+      if (ps.some(p => rank(p) > 1)) g.notes.push({ l: 0, t: rule('女神-之後') });
+    }
+    if (g.r === 3) {
+      g.free = true;
+      const god = ps.some(p => rank(p) <= 1), liquid = ps.some(p => p.form === '油' || p.form === '噴霧');
+      if (god) g.notes.push({ l: 0, t: rule('香粉-順序自由') });
+      if (liquid) g.notes.push({ l: 0, t: rule('香粉-與油同用-搭不搭') });
     }
     // 同種類願望型：把同類的排在一起，提醒放在這一組下面
     const used = new Set();
@@ -521,8 +521,8 @@ function check(items) {
         const oils = [...new Set(grp.filter(q => q.form === '油').map(q => q.short))];
         if (grp.length > 1) {
           grp.forEach(q => used.add(q.n)); const un = { ps: grp, notes: [] };
-          if (oils.length > 1) { flags.push({ l: 2, t: `${oils.join('、')}要錯開對象或間隔 24 小時` }); un.notes.push({ l: 2, t: `同種類願望型魔法油不可同時使用在同一對象上，請錯開使用對象，或間隔 24 小時。（${oils.join('、')}油同屬${p.cat}）` }); bump(2); }
-          if (grp.some(q => q.form === '噴霧') && oils.length) un.notes.push({ l: 0, t: '噴霧與油的魔法路徑不同，同種類也可以同時使用。' });
+          if (oils.length > 1) { flags.push({ l: 2, t: rule('同類油-標籤', { 名單: oils.join('、') }) }); un.notes.push({ l: 2, t: `${rule('同類油')}（${oils.join('、')}油同屬${p.cat}）` }); bump(2); }
+          if (grp.some(q => q.form === '噴霧') && oils.length) un.notes.push({ l: 0, t: rule('同類噴霧') });
           g.units.push(un); return;
         }
       }
@@ -531,16 +531,16 @@ function check(items) {
   });
   const n = f => ps.filter(p => p.form === f).length;
   ps.forEach(p => {
-    if (p.id === SPECIAL.blade) { const o = [...new Set(ps.filter(q => q.kind === 'wish' && q.id !== p.id).map(q => q.short))]; if (o.length) { flags.push({ l: 2, t: '決別之刃要間隔 2 小時' }); } if (o.length) put(p, 2, `決別之刃使用前後，請與其他願望型產品（${o.join('、')}）間隔 2 小時，以免相反的願力互相抵銷。`); }
-    if (p.form === '蠟燭') put(p, 1, p.oilRule || '一個蠟燭只滴一種願望型魔法油。');
-    if (p.form === '噴霧' && n('蠟燭')) put(p, 1, '噴霧不可加入蠟燭：先噴灑空間，再點燭，不要對著火焰噴。');
-    if (p.form === '香粉' && n('香粉') > 1) put(p, 1, '不同香粉可以同時使用，但請不要混在一起。');
-    if (p.kind === 'star' && (n('蠟燭') || ps.some(q => q.kind === 'wish' && q.form === '油'))) put(p, 1, '若要與願望型魔法油一起滴入蠟燭，請選說明書建議搭配的款式。');
-    if (p.form === '香包') put(p, 0, '隨身攜帶或放置即可，與其他產品沒有使用限制。');
+    if (p.id === SPECIAL.blade) { const o = [...new Set(ps.filter(q => q.kind === 'wish' && q.id !== p.id).map(q => q.short))]; if (o.length) { flags.push({ l: 2, t: rule('決別-標籤') }); } if (o.length) put(p, 2, rule('決別', { 名單: o.join('、') })); }
+    if (p.form === '蠟燭') put(p, 1, p.oilRule || rule('蠟燭-一種油'));
+    if (p.form === '噴霧' && n('蠟燭')) put(p, 1, rule('噴霧蠟燭'));
+    if (p.form === '香粉' && n('香粉') > 1) put(p, 1, rule('香粉-不混合'));
+    if (p.kind === 'star' && (n('蠟燭') || ps.some(q => q.kind === 'wish' && q.form === '油'))) put(p, 1, rule('星光-蠟燭'));
+    if (p.form === '香包') put(p, 0, rule('香包'));
   });
   const general = [];
-  if (n('油') > 1) general.push('不同魔法油不要用在同一處；同一處至少間隔 10 分鐘。');
-  if (n('噴霧') > 1) general.push('不同噴霧請錯開噴灑位置，或間隔 10 分鐘。');
+  if (n('油') > 1) general.push(rule('不同油'));
+  if (n('噴霧') > 1) general.push(rule('不同噴霧'));
   if (general.length) bump(1);
   return { level, steps, notes, general, flags };
 }
@@ -549,13 +549,14 @@ function viewCheck() {
   const rows = state.picks.map((pk, i) => { const p = byId[pk.id];
     return `<div class="pick"><b>${esc(p.name)}</b>${p.forms.length > 1 ? `<div class="seg sm">${p.forms.map(f => `<button data-pick="${i}" data-pf="${f}" class="${f === pk.form ? 'on' : ''}">${f}</button>`).join('')}</div>` : `<span class="muted">${p.forms[0]}</span>`}<button class="x" data-del="${i}" aria-label="移除${esc(p.name)}">✕</button></div>`; }).join('');
   const ln = z => `<p class="ln ln-${z.l}">${esc(z.t)}</p>`;
+  const stepBody = (r, g) => `${g.units.map(u => `<div class="unit${u.ps.length > 1 ? ' grp' : ''}">${u.ps.map(p => `<div class="it${p.over ? ' over' : ''}"><b>${esc(p.short)}${p.over ? '<em>超過上限</em>' : ''}</b><span>${p.form}</span></div>${r.notes.get(p.n).map(ln).join('')}`).join('')}${u.notes.map(ln).join('')}</div>`).join('')}
+      ${g.notes.map(ln).join('')}`;
   let out = '';
   if (state.picks.length >= 2) {
     const r = check(state.picks);
     const head = [['可以一起用', 'ok'], ['可以一起用，留意提醒', 'info'], ['需要間隔或錯開', 'warn'], ['超過上限', 'no']][r.level];
-    out = `<div class="result r-${head[1]}"><h2>${head[0]}</h2>${r.flags.length ? `<ul class="flags">${r.flags.map(f => `<li class="fl-${f.l}">${esc(f.t)}</li>`).join('')}</ul>` : ''}<p class="aside">以下是當天第一次使用的順序；之後補用沒有順序限制。提醒就在相關產品的下方。</p><ol class="seq">${r.steps.map(g => `<li><div class="seq-h">${STEP_NOTE[g.r] ? `<span class="tag">${STEP_NOTE[g.r]}</span>` : ''}${g.ps.length > 1 && g.r === 4 ? '<span class="tag soft">這一步不分先後</span>' : ''}</div>
-      ${g.units.map(u => `<div class="unit${u.ps.length > 1 ? ' grp' : ''}">${u.ps.map(p => `<div class="it${p.over ? ' over' : ''}"><b>${esc(p.short)}${p.over ? '<em>超過上限</em>' : ''}</b><span>${p.form}</span></div>${r.notes.get(p.n).map(ln).join('')}`).join('')}${u.notes.map(ln).join('')}</div>`).join('')}
-      ${g.notes.map(ln).join('')}</li>`).join('')}</ol>
+    out = `<div class="result r-${head[1]}"><h2>${head[0]}</h2>${r.flags.length ? `<ul class="flags">${r.flags.map(f => `<li class="fl-${f.l}">${esc(f.t)}</li>`).join('')}</ul>` : ''}<p class="aside">${esc(rule('順序-搭不搭前言'))}</p>${r.steps.filter(g => g.free).map(g => `<div class="seq-free"><div class="seq-h"><span class="tag free">魔法香粉・順序自由</span></div>${stepBody(r, g)}</div>`).join('')}<ol class="seq">${r.steps.filter(g => !g.free).map(g => `<li><div class="seq-h">${STEP_NOTE[g.r] ? `<span class="tag">${STEP_NOTE[g.r]}</span>` : ''}${g.ps.length > 1 && g.r === 4 ? '<span class="tag soft">這一步不分先後</span>' : ''}</div>
+      ${stepBody(r, g)}</li>`).join('')}</ol>
       ${r.general.length ? `<div class="lbl">共通提醒</div>${r.general.map(t => ln({ l: 1, t })).join('')}` : ''}</div>`;
   } else out = `<p class="aside">加入兩個以上的產品，就會顯示順序與提醒。數量不限。</p>`;
   return `<h1 class="ptitle">這樣用搭不搭？</h1><p class="lead">放進你想一起使用的產品並選劑型，看先用哪一個、要不要間隔或錯開。</p>
