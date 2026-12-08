@@ -1,10 +1,11 @@
-// 產生網站：讀 Google Sheet「產品」分頁 → 檢查 → 組成 dist/（index.html、離線用的 sw.js、圖示）
+// 產生網站：讀 Google Sheet「產品」「併用規則」「答客問」「搭配秘方」分頁 → 檢查 → 組成 dist/（index.html、離線用的 sw.js、圖示）
 // 用法：node tools/build.js            （從 Google Sheet 讀最新內容）
 //       node tools/build.js --local    （用 tools/sheet_snapshot.json，離線測試用）
 const fs = require('fs'), path = require('path'), vm = require('vm');
 const { applySheet } = require('./sheetmerge.js');
+const { parseRules, parseQA, parseRecipes } = require('./sheettabs.js');
 const ROOT = path.join(__dirname, '..'), SRC = path.join(ROOT, 'src'), DIST = path.join(ROOT, 'dist');
-const SHEET_ID = '1lChuWJlDJFW2ciXN_tDDDyyv19D7KHHI3-z9Gqc2hTY', PRODUCT_GID = 3;
+const SHEET_ID = '1lChuWJlDJFW2ciXN_tDDDyyv19D7KHHI3-z9Gqc2hTY', TABS = { '產品': 3, '搭配秘方': 4, '併用規則': 5, '答客問': 6 };   // 分頁名稱 → gid（分頁改名不影響，刪掉重建才會變）
 const DOMAIN = 'guide.seerhuang.blog';
 
 function parseCSV(t) {
@@ -21,27 +22,37 @@ function parseCSV(t) {
   return rows.filter(r => r.some(c => c.trim()));
 }
 
-async function sheetRows() {
-  if (process.argv.includes('--local')) return JSON.parse(fs.readFileSync(path.join(__dirname, 'sheet_snapshot.json'), 'utf8'))['產品'];
-  const url = `https://docs.google.com/spreadsheets/d/${SHEET_ID}/export?format=csv&gid=${PRODUCT_GID}`;
-  const res = await fetch(url, { redirect: 'follow' });
-  const text = await res.text();
-  if (!res.ok || /^\s*<(!DOCTYPE|html)/i.test(text)) throw new Error('讀不到 Google Sheet。請確認 Sheet 的共用設定是「知道連結的任何人都可以檢視」。');
-  return parseCSV(text);
+async function sheetRows(tab) {
+  let rows;
+  if (process.argv.includes('--local')) rows = JSON.parse(fs.readFileSync(path.join(__dirname, 'sheet_snapshot.json'), 'utf8'))[tab];
+  else {
+    const url = `https://docs.google.com/spreadsheets/d/${SHEET_ID}/export?format=csv&gid=${TABS[tab]}`;
+    const res = await fetch(url, { redirect: 'follow' });
+    const text = await res.text();
+    if (!res.ok || /^\s*<(!DOCTYPE|html)/i.test(text)) throw new Error(`讀不到 Google Sheet 的「${tab}」分頁。請確認 Sheet 的共用設定是「知道連結的任何人都可以檢視」，而且這個分頁沒有被刪除。`);
+    rows = parseCSV(text);
+  }
+  if (!rows || !rows.length) throw new Error(`「${tab}」分頁是空的。`);
+  return rows.map(r => r.map(c => String(c ?? '')));
 }
 
 (async () => {
-  const rows = (await sheetRows()).map(r => r.map(c => String(c ?? '')));
-  const base = ['data.js', 'extra.js'].map(f => fs.readFileSync(path.join(SRC, f), 'utf8')).join('\n');
+  const [rows, ruleRows, qaRows, recipeRows] = await Promise.all(['產品', '併用規則', '答客問', '搭配秘方'].map(sheetRows));
+  const read = f => fs.readFileSync(path.join(SRC, f), 'utf8');
+  // 規則文字要先就位，data.js 裡的種類說明才會引用到 Sheet 上的版本
+  const c0 = {}; vm.createContext(c0); vm.runInContext(read('rules.js') + '\nglobalThis.RR = RULE_ROWS;', c0);
+  const rules = parseRules(ruleRows, c0.RR);                  // 有錯就在這裡停下來，網站維持舊版
+  const base = read('rules.js') + `\nObject.assign(RULES, ${JSON.stringify(rules)});\n` + ['data.js', 'extra.js'].map(read).join('\n');
   const ctx = {}; vm.createContext(ctx);
   vm.runInContext(base + '\nglobalThis.P = PRODUCTS; globalThis.S = SERIES;', ctx);
-  const products = applySheet(ctx.P, ctx.S, rows);          // 有錯就在這裡停下來，網站維持舊版
-  console.log(`Google Sheet 讀取成功：${products.length} 個產品`);
+  const products = applySheet(ctx.P, ctx.S, rows);
+  const qa = parseQA(qaRows), recipes = parseRecipes(recipeRows, products);
+  console.log(`Google Sheet 讀取成功：${products.length} 個產品、${Object.keys(rules).length} 條規則文字、${Object.values(qa).reduce((n, v) => n + v.length, 0)} 則答客問、${recipes.length} 則搭配秘方`);
 
   const now = new Date(Date.now() + 8 * 3600e3), pad = n => String(n).padStart(2, '0');
   const stamp = `${now.getUTCFullYear()}/${now.getUTCMonth() + 1}/${now.getUTCDate()} ${pad(now.getUTCHours())}:${pad(now.getUTCMinutes())}`;
   const data = base + '\n' + fs.readFileSync(path.join(__dirname, 'sheetmerge.js'), 'utf8') +
-    `\nconst SHEET_ROWS = ${JSON.stringify(rows)};\nPRODUCTS.splice(0, PRODUCTS.length, ...applySheet(PRODUCTS, SERIES, SHEET_ROWS));\nconst BUILD_TIME = ${JSON.stringify(stamp)};\n`;
+    `\nconst SHEET_ROWS = ${JSON.stringify(rows)};\nPRODUCTS.splice(0, PRODUCTS.length, ...applySheet(PRODUCTS, SERIES, SHEET_ROWS));\nObject.keys(QA).forEach(k => delete QA[k]); Object.assign(QA, ${JSON.stringify(qa)});\nRECIPES.splice(0, RECIPES.length, ...${JSON.stringify(recipes)});\nconst BUILD_TIME = ${JSON.stringify(stamp)};\n`;
   let html = fs.readFileSync(path.join(SRC, 'shell.html'), 'utf8')
     .replace('/*DATA*/', () => data).replace('/*APP*/', () => fs.readFileSync(path.join(SRC, 'app.js'), 'utf8'));
   for (const f of fs.readdirSync(path.join(ROOT, 'brand')))
